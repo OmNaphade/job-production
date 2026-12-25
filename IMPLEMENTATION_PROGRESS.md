@@ -122,5 +122,6 @@ environment. Keep sources on hold until permissions noted in the source review a
 - `npm run build` in `web/`: passed (Next.js 16.5.3).
 - `npm install` in `web/`: completed; audit reported zero vulnerabilities.
 - `git diff --check`: passed before the workspace-root commit.
-- Root repository: `main` tracks `origin/main`; the current matching and web changes are pending push.
+- Root repository: `main` tracks `origin/main`; implementation commit `1171566` is pushed to
+  `https://github.com/OmNaphade/job-production.git`.
   `https://github.com/OmNaphade/job-production.git`.
