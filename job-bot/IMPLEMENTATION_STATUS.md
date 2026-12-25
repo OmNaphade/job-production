@@ -36,7 +36,9 @@ repository; it does not imply cloud deployment or a release gate passed.
 
 ## Current validation constraints
 
-- Python syntax compilation is available locally.
-- The current environment is missing `feedparser`, so the existing pytest suite cannot be collected
-  until declared project dependencies are installed.
+- The complete test suite passes locally: 63 tests.
+- Ruff and Python byte-compilation pass.
+- The PostgreSQL migration has not been run against a database.
 - There is no configured Supabase, Resend, Vercel, or Railway environment in this workspace.
+
+See the workspace-root `IMPLEMENTATION_PROGRESS.md` for the recovery checklist and next task.
