@@ -135,4 +135,3 @@ create constraint trigger notification_batch_webhook_reconcile
     after update on public.notification_batches
     deferrable initially deferred
     for each row execute function public.reconcile_notification_webhooks();
-

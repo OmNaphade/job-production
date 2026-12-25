@@ -49,9 +49,9 @@ before resuming; checked items describe local artifacts and do not imply product
 
 ## Current task
 
-Review and commit the completed notification delivery/webhook implementation, then push it to the
-configured `origin/main`. The local PostgreSQL checks and all code checks passed. Live Supabase/Resend
-configuration and RLS testing remain blocked on service credentials; keep those as release blockers.
+Implementation for the available local environment is complete and pushed. Remaining work depends on
+source permissions and configured Supabase, Resend, Vercel, and Railway services; keep those release
+blockers listed below.
 
 ## Remaining tasks
 
@@ -140,5 +140,5 @@ configuration and RLS testing remain blocked on service credentials; keep those 
 - Local PostgreSQL 18: both migrations applied; profile, collection, matching, digest claim/send,
   webhook delivery recording, duplicate event suppression, and bounce notification suppression passed.
 - `git diff --check`: passed before the workspace-root commit.
-- Root repository: `main` tracks `origin/main`; implementation commit `1171566` is pushed to
+- Root repository: `main` tracks `origin/main`; latest implementation commit `10fe92e` is pushed to
   `https://github.com/OmNaphade/job-production.git`.
