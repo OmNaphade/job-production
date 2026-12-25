@@ -100,5 +100,5 @@ permissions noted in the source review are resolved.
 - `python -m ruff check .`: passed.
 - `python -m compileall -q jobalert tests`: passed.
 - `git diff --check`: passed before the workspace-root commit.
-- Root repository: `main` tracks `origin/main`; repository and source-policy changes in the current
-  task are pending push.
+- Root repository: `main` tracks `origin/main`; implementation commit `e4680c6` is pushed to
+  `https://github.com/OmNaphade/job-production.git`.
