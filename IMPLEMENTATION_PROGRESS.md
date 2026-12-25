@@ -28,19 +28,30 @@ before resuming; checked items describe local artifacts and do not imply product
 - [x] Add a labeled matching evaluation dataset and a Precision@10 regression check.
 - [x] Add the initial Next.js web foundation with server-side, cookie-backed authentication.
 - [x] Add signup, login, email confirmation, logout, and RLS-backed search-profile create/update/delete.
+- [x] Add guided first-profile onboarding, Google OAuth callback, and password reset/update flows.
 - [x] Increment search-profile configuration versions when profile settings change.
 - [x] Add durable per-profile matching cursors that reset on configuration changes and advance after
   successful writes, with a 2,000-job per-profile run cap.
 - [x] Add matched-job discovery, saved jobs, and application status tracking in the web app.
+- [x] Add a durable notification outbox, profile schedule claiming, digest generation, Resend delivery,
+  stable idempotency keys, bounded retry handling, and delivery records.
+- [x] Add a signature-verified Resend webhook route and idempotent PostgreSQL event recording for
+  sent, delivered, delayed, bounced, complaint, failed, and suppressed events.
+- [x] Disable email delivery after bounce or complaint events and add the required server-only
+  deployment environment settings and webhook setup documentation.
+- [x] Validate both migrations and webhook event deduplication/delivery updates against disposable
+  local PostgreSQL 18, including transaction-deferred reconciliation when provider events arrive
+  before batch finalization.
+- [x] Add root GitHub Actions CI for Python tests/lint/byte-compile and web typecheck/lint/build.
 - [x] Connect the workspace root to `OmNaphade/job-production`; the workspace `main` branch tracks
   `origin/main`.
 - [x] Keep implementation changes scoped to the plan and verify new files for unwanted references.
 
 ## Current task
 
-Implement durable notification claiming and provider delivery. PostgreSQL staging validation remains
-blocked on database credentials; keep it recorded for the first available configured staging
-environment. Keep sources on hold until permissions noted in the source review are resolved.
+Review and commit the completed notification delivery/webhook implementation, then push it to the
+configured `origin/main`. The local PostgreSQL checks and all code checks passed. Live Supabase/Resend
+configuration and RLS testing remain blocked on service credentials; keep those as release blockers.
 
 ## Remaining tasks
 
@@ -61,16 +72,16 @@ environment. Keep sources on hold until permissions noted in the source review a
 - [x] Add SQL config-version increments for changed search-profile settings.
 - [x] Build the Next.js foundation, email authentication, dashboard, and search-profile editor.
 - [x] Add matched jobs, saved jobs, and application tracking screens.
-- [ ] Add guided onboarding, Google sign-in, and account recovery.
+- [x] Add guided onboarding, Google sign-in, and account recovery.
 - [x] Implement persisted incremental matching across profile updates and new jobs.
-- [ ] Verify schema/query behavior in PostgreSQL staging.
+- [x] Verify schema/query behavior locally in disposable PostgreSQL 18; staging validation remains
+  blocked on service credentials.
 - [ ] Add Supabase Auth integration, profile CRUD, and multi-user RLS integration tests.
-- [ ] Persist incremental matches and add the labeled matching evaluation dataset.
 
 ### Phases 4–7: product and production
 
-- [ ] Finish guided onboarding and account recovery.
-- [ ] Implement durable notification claiming, digest delivery, provider tracking, and webhooks.
+- [x] Finish guided onboarding and account recovery flows.
+- [x] Implement durable notification claiming, digest delivery, provider tracking, and webhooks.
 - [ ] Add deployment configuration, CI/CD, monitoring, backup/recovery, security, and performance
   release checks.
 - [ ] Run the private beta and measure the acceptance criteria.
@@ -98,8 +109,11 @@ environment. Keep sources on hold until permissions noted in the source review a
 - The initial test run could not collect because `feedparser` was absent. Declared development
   dependencies were installed, and the complete suite then passed.
 - Pytest temporary/cache paths required elevated filesystem access on this Windows environment.
-- The PostgreSQL migration has not been executed or checked against a live database.
-- Repository SQL is covered by offline contract tests, not live PostgreSQL integration tests.
+- The migrations were run against disposable local PostgreSQL 18, including collection, profile
+  triggers, matching cursor, outbox claim, delivery, and webhook event idempotency. This does not
+  validate Supabase staging configuration or authenticated RLS behavior.
+- Most repository SQL remains covered by offline contract tests; the local PostgreSQL exercise
+  covers the end-to-end worker/digest path but not every repository method.
 - The labeled evaluation set is synthetic and small; its Precision@10 check is a regression guard,
   not a user-quality estimate.
 - Web auth/profile flow builds and type-checks locally, but Supabase integration cannot be exercised
@@ -110,18 +124,21 @@ environment. Keep sources on hold until permissions noted in the source review a
   Adzuna, Himalayas, and the feed sources marked hold. The public allowlist prevents unresolved
   sources from running in production.
 - No Supabase, Resend, Vercel, or Railway service credentials/configuration are available here, so
-  authentication, delivery, staging, deployment, and production gates remain unverified.
+  hosted authentication/delivery, staging, deployment, and production gates remain unverified.
+- GitHub Actions CI is configured in the new repository root; hosted deployment, monitoring,
+  backup/recovery, and performance release checks still require service configuration and access.
 
 ## Validation results
 
-- `python -m pytest -q`: **83 passed**.
+- `python -m pytest -q`: **88 passed** (rerun with permissions needed by this Windows environment).
 - `python -m ruff check .`: passed.
 - `python -m compileall -q jobalert tests`: passed.
 - `npm run typecheck` in `web/`: passed.
 - `npm run lint` in `web/`: passed.
-- `npm run build` in `web/`: passed (Next.js 16.5.3).
+- `npm run build` in `web/`: passed (Next.js 16.5.3), including `/api/webhooks/resend`.
 - `npm install` in `web/`: completed; audit reported zero vulnerabilities.
+- Local PostgreSQL 18: both migrations applied; profile, collection, matching, digest claim/send,
+  webhook delivery recording, duplicate event suppression, and bounce notification suppression passed.
 - `git diff --check`: passed before the workspace-root commit.
 - Root repository: `main` tracks `origin/main`; implementation commit `1171566` is pushed to
-  `https://github.com/OmNaphade/job-production.git`.
   `https://github.com/OmNaphade/job-production.git`.

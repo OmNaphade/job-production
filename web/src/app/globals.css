@@ -25,6 +25,8 @@ label { display: grid; gap: 7px; color: var(--ink); font-size: 14px; font-weight
 input, textarea, select { width: 100%; border: 1px solid #cbd7cc; border-radius: 7px; background: white; color: var(--ink); padding: 11px 12px; font: inherit; font-weight: 400; }
 input:focus, textarea:focus { outline: 2px solid #7ebda4; outline-offset: 1px; }
 textarea { resize: vertical; min-height: 76px; }
+fieldset.form { border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+fieldset.form legend { color: var(--muted); font-size: 13px; font-weight: 700; padding: 0 4px; }
 .hint, .muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .error { color: #9a302d; font-size: 14px; }
 .success { color: var(--green-dark); font-size: 14px; }

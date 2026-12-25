@@ -32,6 +32,11 @@ class Result:
     def first(self):
         return self.rows[0] if self.rows else None
 
+    def one(self):
+        if len(self.rows) != 1:
+            raise AssertionError("expected one result row")
+        return self.rows[0]
+
     def __iter__(self):
         return iter(self.rows)
 
@@ -48,6 +53,18 @@ class Connection:
             return Result(scalar=uuid4())
         if "INSERT INTO public.matching_runs" in sql:
             return Result(scalar=uuid4())
+        if "FROM public.notification_batches b" in sql:
+            return Result(rows=[])
+        if "FROM public.notification_preferences p" in sql:
+            return Result(rows=[{"user_id": str(uuid4()), "max_jobs_per_digest": 5,
+                                 "email": "candidate@example.test"}])
+        if "SELECT id FROM public.notification_outbox" in sql:
+            return Result(rows=[(uuid4(),)])
+        if "INSERT INTO public.notification_batches" in sql:
+            return Result(rows=[{"id": uuid4(), "user_id": parameters["user_id"],
+                                 "idempotency_key": parameters["idempotency_key"], "attempt_count": 1}])
+        if "SELECT id, payload FROM public.notification_outbox" in sql:
+            return Result(rows=[{"id": uuid4(), "payload": {"title": "Python Engineer"}}])
         if "INSERT INTO public.jobs" in sql:
             return Result(scalar=f"job-{len(self.calls)}")
         if "SELECT id, canonical_url" in sql:
@@ -57,8 +74,9 @@ class Connection:
             return Result(rows=[{"?column?": 1}])
         if "SELECT id FROM public.search_profiles" in sql:
             return Result(rows=[{"id": parameters["profile_id"]}])
-        if "SELECT j.id, j.canonical_url" in sql:
-            return Result(rows=[{"id": uuid4(), "canonical_url": "https://jobs.example/python",
+        if "SELECT j.id, j.created_at >= p.updated_at" in sql:
+            return Result(rows=[{"id": uuid4(), "new_in_collection": True,
+                                 "canonical_url": "https://jobs.example/python",
                                  "title": "Python Engineer", "company": "Acme", "location": "Pune",
                                  "country": "India", "description": "FastAPI", "work_mode": "remote",
                                  "employment_type": None, "min_experience": None, "max_experience": None,
@@ -185,7 +203,7 @@ def test_profile_matching_cursor_resets_by_version_and_advances_monotonically():
     profile = SearchProfile(str(uuid4()), str(uuid4()), "Backend", config_version=4)
     assert repository.ensure_profile_matching_state(profile)
     batch = repository.next_matching_batch(profile.id, config_version=profile.config_version)
-    assert len(batch) == 1 and batch[0].job.title == "Python Engineer"
+    assert len(batch) == 1 and batch[0].job.title == "Python Engineer" and batch[0].new_in_collection
     assert repository.advance_matching_cursor(profile.id, config_version=4,
                                               job_id=str(batch[0].job_id), job_updated_at=NOW)
     sql = [statement for statement, _ in engine.connection.calls]
@@ -200,7 +218,34 @@ def test_profile_batch_atomically_removes_stale_matches_and_writes_current_resul
     repository = PostgresRepository(engine)
     profile_id = str(uuid4())
     job_id = str(uuid4())
-    assert repository.persist_profile_batch(profile_id, config_version=2, job_ids=[job_id], matches=[])
+    assert repository.persist_profile_batch(profile_id, config_version=2, job_ids=[job_id], new_job_ids=[], matches=[])
     statements = [sql for sql, _ in engine.connection.calls]
     assert any("FOR SHARE" in sql for sql in statements)
     assert any("DELETE FROM public.job_matches" in sql and "uuid[]" in sql for sql in statements)
+
+
+def test_newly_discovered_eligible_profile_match_is_enqueued_once():
+    engine = Engine()
+    repository = PostgresRepository(engine)
+    profile_id, user_id, job_id = str(uuid4()), str(uuid4()), str(uuid4())
+    match = MatchResult(profile_id, user_id, "https://jobs.example/python", 91,
+                        ("Python matches.",), profile_config_version=2, matched_at=NOW)
+    assert repository.persist_profile_batch(profile_id, config_version=2, job_ids=[job_id],
+                                            new_job_ids=[job_id], matches=[match])
+    statements = [sql for sql, _ in engine.connection.calls]
+    assert any("INSERT INTO public.notification_outbox" in sql and "prefs.frequency" in sql for sql in statements)
+    assert any("SET notification_eligible = true" in sql for sql in statements)
+
+
+def test_notification_digest_claim_is_locked_and_records_delivery_rows():
+    engine = Engine()
+    repository = PostgresRepository(engine)
+    digest = repository.claim_notification_digest()
+    assert digest is not None and digest.recipient == "candidate@example.test"
+    assert digest.attempt_count == 1 and digest.items[0].payload["title"] == "Python Engineer"
+    assert repository.finish_notification_digest(digest.batch_id, attempt_count=1, accepted=True,
+                                                provider="resend", provider_message_id="re_123")
+    statements = [sql for sql, _ in engine.connection.calls]
+    assert any("FOR UPDATE OF p SKIP LOCKED" in sql for sql in statements)
+    assert any("FOR UPDATE SKIP LOCKED" in sql for sql in statements)
+    assert any("INSERT INTO public.notification_deliveries" in sql for sql in statements)

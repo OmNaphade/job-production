@@ -52,6 +52,7 @@ def run_once(config: dict, repository: PostgresRepository, *, production: bool =
                     profile.id,
                     config_version=profile.config_version,
                     job_ids=[candidate.job_id for candidate in batch],
+                    new_job_ids=[candidate.job_id for candidate in batch if candidate.new_in_collection],
                     matches=matches,
                 )
                 if not current:

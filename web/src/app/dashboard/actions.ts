@@ -84,6 +84,23 @@ export async function createProfile(form: FormData) {
   finish(error ? error.code === "23514" ? "You can have at most three active profiles." : error.message : "Profile created.");
 }
 
+export async function completeOnboarding(form: FormData) {
+  let values: ReturnType<typeof readProfile>;
+  try {
+    values = readProfile(form);
+    if (!values.target_titles.length && !values.required_skills.length) {
+      throw new Error("Add at least one target title or required skill.");
+    }
+  } catch (error) {
+    redirect(`/onboarding?error=${encodeURIComponent(error instanceof Error ? error.message : "Check your profile settings.")}`);
+  }
+  const { supabase, userId } = await authenticatedClient();
+  const { error } = await supabase.from("search_profiles").insert({ ...values, user_id: userId });
+  if (error) redirect(`/onboarding?error=${encodeURIComponent(error.code === "23514" ? "You can have at most three active profiles." : "Your search profile could not be saved.")}`);
+  revalidatePath("/dashboard");
+  redirect("/dashboard?notice=profile-created");
+}
+
 export async function updateProfile(form: FormData) {
   const id = text(form, "profile_id", 64);
   if (!/^[0-9a-f-]{36}$/i.test(id)) finish("Profile could not be found.");

@@ -5,6 +5,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import Engine, create_engine, text
 
@@ -27,6 +28,22 @@ class MatchingCandidate:
 
     job_id: str
     job: Job
+    new_in_collection: bool
+
+
+@dataclass(frozen=True)
+class NotificationDigestItem:
+    outbox_id: str
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ClaimedNotificationDigest:
+    batch_id: str
+    idempotency_key: str
+    attempt_count: int
+    recipient: str | None
+    items: tuple[NotificationDigestItem, ...]
 
 
 class PostgresRepository:
@@ -98,7 +115,8 @@ class PostgresRepository:
         if limit < 1 or limit > 2_000:
             raise ValueError("limit must be between 1 and 2000")
         statement = text("""
-            SELECT j.id, j.canonical_url, j.title, j.company, j.location, j.country, j.description,
+            SELECT j.id, j.created_at >= p.updated_at AS new_in_collection,
+                   j.canonical_url, j.title, j.company, j.location, j.country, j.description,
                    j.work_mode, j.employment_type, j.min_experience, j.max_experience, j.skills,
                    j.salary_text, j.salary_min, j.salary_currency, j.salary_period, j.posted_at,
                    j.first_discovered_at, j.last_observed_at, j.last_verified_at,
@@ -115,7 +133,7 @@ class PostgresRepository:
         with self.engine.connect() as connection:
             rows = connection.execute(statement, {"profile_id": profile_id, "config_version": config_version,
                                                   "limit": limit}).mappings().all()
-        return [MatchingCandidate(str(row["id"]), _job_from_row(row)) for row in rows]
+        return [MatchingCandidate(str(row["id"]), _job_from_row(row), row["new_in_collection"]) for row in rows]
 
     def advance_matching_cursor(self, profile_id: str, *, config_version: int,
                                 job_id: str, job_updated_at: datetime) -> bool:
@@ -246,6 +264,7 @@ class PostgresRepository:
             return self._persist_matches(connection, matches)
 
     def persist_profile_batch(self, profile_id: str, *, config_version: int, job_ids: list[str],
+                              new_job_ids: list[str],
                               matches: list[MatchResult]) -> bool:
         """Replace this profile's results for a batch while its configuration is locked and current."""
         if any(match.profile_id != profile_id or match.profile_config_version != config_version for match in matches):
@@ -261,6 +280,46 @@ class PostgresRepository:
             DELETE FROM public.job_matches
             WHERE profile_id = CAST(:profile_id AS uuid) AND job_id = ANY(CAST(:job_ids AS uuid[]))
         """)
+        enqueue = text("""
+            INSERT INTO public.notification_outbox (user_id, profile_id, idempotency_key, payload, next_attempt_at)
+            SELECT m.user_id, m.profile_id, 'match:' || m.profile_id::text || ':' || m.job_id::text,
+                   jsonb_build_object('job_id', j.id, 'title', j.title, 'company', j.company,
+                       'location', j.location, 'url', j.canonical_url, 'score', m.score,
+                       'reasons', m.reasons, 'profile_name', p.name),
+                   CASE prefs.frequency
+                     WHEN 'instant' THEN now()
+                     WHEN 'daily' THEN CASE
+                       WHEN (((now() AT TIME ZONE prefs.timezone)::date + prefs.delivery_time)
+                              AT TIME ZONE prefs.timezone) > now()
+                       THEN (((now() AT TIME ZONE prefs.timezone)::date + prefs.delivery_time)
+                              AT TIME ZONE prefs.timezone)
+                       ELSE ((((now() AT TIME ZONE prefs.timezone)::date + 1) + prefs.delivery_time)
+                              AT TIME ZONE prefs.timezone)
+                     END
+                     ELSE CASE
+                       WHEN ((date_trunc('week', now() AT TIME ZONE prefs.timezone)::date + prefs.delivery_time)
+                              AT TIME ZONE prefs.timezone) > now()
+                       THEN ((date_trunc('week', now() AT TIME ZONE prefs.timezone)::date + prefs.delivery_time)
+                              AT TIME ZONE prefs.timezone)
+                       ELSE (((date_trunc('week', now() AT TIME ZONE prefs.timezone)::date + 7) + prefs.delivery_time)
+                              AT TIME ZONE prefs.timezone)
+                     END
+                   END
+            FROM public.job_matches m
+            JOIN public.jobs j ON j.id = m.job_id
+            JOIN public.search_profiles p ON p.id = m.profile_id
+            JOIN public.notification_preferences prefs ON prefs.user_id = m.user_id
+            WHERE m.profile_id = CAST(:profile_id AS uuid) AND m.job_id = ANY(CAST(:new_job_ids AS uuid[]))
+              AND prefs.enabled = true AND prefs.frequency <> 'off' AND m.score >= prefs.minimum_score
+            ON CONFLICT (idempotency_key) DO NOTHING
+        """)
+        flag_queued = text("""
+            UPDATE public.job_matches m SET notification_eligible = true
+            WHERE m.profile_id = CAST(:profile_id AS uuid)
+              AND m.job_id = ANY(CAST(:new_job_ids AS uuid[]))
+              AND EXISTS (SELECT 1 FROM public.notification_outbox o
+                          WHERE o.idempotency_key = 'match:' || m.profile_id::text || ':' || m.job_id::text)
+        """)
         with self.engine.begin() as connection:
             current = connection.execute(lock_profile, {"profile_id": profile_id,
                                                         "config_version": config_version}).first()
@@ -268,6 +327,155 @@ class PostgresRepository:
                 return False
             connection.execute(delete, {"profile_id": profile_id, "job_ids": job_ids})
             self._persist_matches(connection, matches)
+            if new_job_ids:
+                connection.execute(enqueue, {"profile_id": profile_id, "new_job_ids": new_job_ids})
+                connection.execute(flag_queued, {"profile_id": profile_id, "new_job_ids": new_job_ids})
+        return True
+
+    def claim_notification_digest(self) -> ClaimedNotificationDigest | None:
+        """Claim one user's due digest and its outbox items in a short transaction."""
+        retry_batch = text("""
+            SELECT b.id, b.user_id, b.idempotency_key, b.attempt_count, u.email
+            FROM public.notification_batches b
+            JOIN auth.users u ON u.id = b.user_id
+            JOIN public.notification_preferences p ON p.user_id = b.user_id
+            WHERE b.status IN ('pending','claimed') AND b.next_attempt_at <= now()
+              AND (b.status = 'pending' OR b.lease_until <= now()) AND b.attempt_count < 8
+              AND p.enabled AND p.frequency <> 'off'
+              AND (p.paused_until IS NULL OR p.paused_until <= now())
+              AND (p.quiet_start IS NULL OR p.quiet_end IS NULL OR
+                   CASE WHEN p.quiet_start < p.quiet_end
+                     THEN (now() AT TIME ZONE p.timezone)::time NOT BETWEEN p.quiet_start AND p.quiet_end
+                     ELSE (now() AT TIME ZONE p.timezone)::time >= p.quiet_end
+                          AND (now() AT TIME ZONE p.timezone)::time < p.quiet_start
+                   END)
+            ORDER BY b.next_attempt_at, b.created_at
+            FOR UPDATE OF b, p SKIP LOCKED
+            LIMIT 1
+        """)
+        claim_batch = text("""
+            UPDATE public.notification_batches SET status = 'claimed', attempt_count = attempt_count + 1,
+                lease_until = now() + interval '5 minutes', last_error = NULL
+            WHERE id = CAST(:batch_id AS uuid)
+            RETURNING id, user_id, idempotency_key, attempt_count
+        """)
+        due_user = text("""
+            SELECT p.user_id, p.max_jobs_per_digest, u.email
+            FROM public.notification_preferences p
+            JOIN auth.users u ON u.id = p.user_id
+            WHERE p.enabled AND p.frequency <> 'off'
+              AND (p.paused_until IS NULL OR p.paused_until <= now())
+              AND (p.quiet_start IS NULL OR p.quiet_end IS NULL OR
+                   CASE WHEN p.quiet_start < p.quiet_end
+                     THEN (now() AT TIME ZONE p.timezone)::time NOT BETWEEN p.quiet_start AND p.quiet_end
+                     ELSE (now() AT TIME ZONE p.timezone)::time >= p.quiet_end
+                          AND (now() AT TIME ZONE p.timezone)::time < p.quiet_start
+                   END)
+              AND EXISTS (SELECT 1 FROM public.notification_outbox o
+                          WHERE o.user_id = p.user_id AND o.batch_id IS NULL AND o.status = 'pending'
+                            AND o.next_attempt_at <= now())
+            ORDER BY (SELECT min(o.created_at) FROM public.notification_outbox o
+                      WHERE o.user_id = p.user_id AND o.batch_id IS NULL AND o.status = 'pending'
+                        AND o.next_attempt_at <= now())
+            FOR UPDATE OF p SKIP LOCKED
+            LIMIT 1
+        """)
+        items_for_user = text("""
+            SELECT id FROM public.notification_outbox
+            WHERE user_id = CAST(:user_id AS uuid) AND batch_id IS NULL AND status = 'pending'
+              AND next_attempt_at <= now()
+            ORDER BY next_attempt_at, created_at, id
+            FOR UPDATE SKIP LOCKED
+            LIMIT :limit
+        """)
+        create_batch = text("""
+            INSERT INTO public.notification_batches (user_id, idempotency_key, status, attempt_count, lease_until)
+            VALUES (CAST(:user_id AS uuid), :idempotency_key, 'claimed', 1, now() + interval '5 minutes')
+            RETURNING id, user_id, idempotency_key, attempt_count
+        """)
+        attach_items = text("""
+            UPDATE public.notification_outbox SET batch_id = CAST(:batch_id AS uuid), status = 'claimed',
+                attempt_count = attempt_count + 1, lease_until = now() + interval '5 minutes'
+            WHERE id = ANY(CAST(:outbox_ids AS uuid[]))
+        """)
+        select_items = text("""
+            SELECT id, payload FROM public.notification_outbox
+            WHERE batch_id = CAST(:batch_id AS uuid)
+            ORDER BY created_at, id
+        """)
+
+        with self.engine.begin() as connection:
+            existing = connection.execute(retry_batch).mappings().first()
+            if existing:
+                claimed = connection.execute(claim_batch, {"batch_id": existing["id"]}).mappings().one()
+                recipient = existing["email"]
+            else:
+                user = connection.execute(due_user).mappings().first()
+                if not user:
+                    return None
+                rows = connection.execute(items_for_user, {"user_id": user["user_id"],
+                                                           "limit": user["max_jobs_per_digest"]}).all()
+                if not rows:
+                    return None
+                batch_key = f"digest:{uuid4()}"
+                claimed = connection.execute(create_batch, {"user_id": user["user_id"],
+                                                            "idempotency_key": batch_key}).mappings().one()
+                outbox_ids = [row[0] for row in rows]
+                connection.execute(attach_items, {"batch_id": claimed["id"], "outbox_ids": outbox_ids})
+                recipient = user["email"]
+            items = connection.execute(select_items, {"batch_id": claimed["id"]}).mappings().all()
+            return ClaimedNotificationDigest(
+                str(claimed["id"]), claimed["idempotency_key"], claimed["attempt_count"], recipient,
+                tuple(NotificationDigestItem(str(row["id"]), row["payload"]) for row in items),
+            )
+
+    def finish_notification_digest(self, batch_id: str, *, attempt_count: int, accepted: bool,
+                                   provider: str, provider_message_id: str | None = None,
+                                   error_category: str | None = None) -> bool:
+        """Finalize only the active lease attempt; retries reuse the persisted batch idempotency key."""
+        if provider != "resend":
+            raise ValueError("unsupported notification provider")
+        if accepted and not provider_message_id:
+            raise ValueError("accepted notification requires a provider message id")
+        terminal = not accepted and attempt_count >= 8
+        state = "accepted" if accepted else "failed" if terminal else "pending"
+        batch_update = text("""
+            UPDATE public.notification_batches SET status = :status, provider_message_id = :provider_message_id,
+                last_error = :error_category, lease_until = NULL,
+                next_attempt_at = CASE WHEN :accepted THEN next_attempt_at
+                    ELSE now() + make_interval(secs => least(3600, power(2, attempt_count) * 60)::integer) END
+            WHERE id = CAST(:batch_id AS uuid) AND status = 'claimed' AND attempt_count = :attempt_count
+        """)
+        item_update = text("""
+            UPDATE public.notification_outbox SET status = :status, provider_message_id = :provider_message_id,
+                last_error = :error_category, lease_until = NULL,
+                next_attempt_at = CASE WHEN :accepted THEN next_attempt_at
+                    ELSE now() + make_interval(secs => least(3600, power(2, attempt_count) * 60)::integer) END
+            WHERE batch_id = CAST(:batch_id AS uuid)
+        """)
+        deliveries = text("""
+            INSERT INTO public.notification_deliveries (outbox_id, provider, provider_message_id, state, details)
+            SELECT id, :provider, :provider_message_id, :delivery_state,
+                   CAST(:details AS jsonb)
+            FROM public.notification_outbox WHERE batch_id = CAST(:batch_id AS uuid)
+        """)
+        with self.engine.begin() as connection:
+            result = connection.execute(batch_update, {"batch_id": batch_id, "attempt_count": attempt_count,
+                                                      "status": state, "accepted": accepted,
+                                                      "provider_message_id": provider_message_id,
+                                                      "error_category": error_category})
+            if result.rowcount != 1:
+                return False
+            connection.execute(item_update, {"batch_id": batch_id, "status": state, "accepted": accepted,
+                                             "provider_message_id": provider_message_id,
+                                             "error_category": error_category})
+            connection.execute(deliveries, {
+                "batch_id": batch_id,
+                "provider": provider,
+                "provider_message_id": provider_message_id,
+                "delivery_state": "accepted" if accepted else "failed",
+                "details": json.dumps({"category": error_category} if error_category else {}),
+            })
         return True
 
     def _persist_matches(self, connection: Any, matches: list[MatchResult]) -> int:

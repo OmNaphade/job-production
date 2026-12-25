@@ -37,8 +37,8 @@ class Repository:
         self.matches = (self.matches or []) + list(matches)
         return len(matches)
 
-    def persist_profile_batch(self, profile_id, *, config_version, job_ids, matches):
-        self.replaced_batches.append((profile_id, config_version, list(job_ids)))
+    def persist_profile_batch(self, profile_id, *, config_version, job_ids, new_job_ids, matches):
+        self.replaced_batches.append((profile_id, config_version, list(job_ids), list(new_job_ids)))
         return self.persist_matches(matches) >= 0
 
     def ensure_profile_matching_state(self, profile):
@@ -48,7 +48,7 @@ class Repository:
         if self.cursor_advanced:
             return []
         jobs = self.collection.jobs if self.collection else []
-        return [MatchingCandidate(str(index + 1), job) for index, job in enumerate(jobs)]
+        return [MatchingCandidate(str(index + 1), job, True) for index, job in enumerate(jobs)]
 
     def advance_matching_cursor(self, profile_id, *, config_version, job_id, job_updated_at):
         self.cursor_advanced.append((profile_id, config_version, job_id))
@@ -81,7 +81,7 @@ def test_worker_persists_collection_before_profile_matches(monkeypatch):
     assert repository.collection is not None and len(repository.matches) == 1
     assert repository.matching_finished == ("matching-1", "succeeded", 1, 1, None)
     assert repository.cursor_advanced == [("profile-1", 1, "1")]
-    assert repository.replaced_batches == [("profile-1", 1, ["1"])]
+    assert repository.replaced_batches == [("profile-1", 1, ["1"], ["1"])]
 
 
 def test_worker_isolates_source_failures_and_returns_successful_results(monkeypatch):
@@ -102,7 +102,7 @@ def test_worker_refreshes_profile_backlog_without_new_collection_jobs(monkeypatc
                             config_version=3)
     monkeypatch.setattr(worker, "build_sources", lambda config, production: [])
     repository = Repository([profile])
-    pending = [MatchingCandidate("job-history", historical)]
+    pending = [MatchingCandidate("job-history", historical, False)]
     repository.next_matching_batch = lambda profile_id, *, config_version, limit: pending if not repository.cursor_advanced else []
 
     result = worker.run_once({"sources": {}}, repository)
@@ -119,7 +119,7 @@ def test_worker_records_matching_failure_before_reraising(monkeypatch):
     monkeypatch.setattr(worker, "match_jobs", lambda jobs, profiles: (_ for _ in ()).throw(RuntimeError("failed")))
     repository = Repository([profile])
     repository.next_matching_batch = lambda profile_id, *, config_version, limit: (
-        [MatchingCandidate("job-2", job)] if not repository.cursor_advanced else []
+        [MatchingCandidate("job-2", job, False)] if not repository.cursor_advanced else []
     )
 
     try:

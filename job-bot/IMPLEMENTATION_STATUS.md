@@ -34,6 +34,7 @@ repository; it does not imply cloud deployment or a release gate passed.
 - [ ] Supabase Auth integration, profile CRUD API, and multi-identity RLS integration tests.
 - [x] Next.js email authentication, confirmation callback, and RLS-backed search-profile CRUD.
 - [ ] Multi-identity RLS integration tests against configured PostgreSQL staging.
+- [x] Onboarding, Google sign-in callback, and account recovery screens/actions.
 
 ## Phases 3–7
 
@@ -42,17 +43,21 @@ repository; it does not imply cloud deployment or a release gate passed.
 - [x] Add the initial labeled matching evaluation dataset and Precision@10 check.
 - [x] Next.js foundation with cookie-backed authentication and profile dashboard/editor.
 - [x] Matched-job discovery, saved jobs, and application status tracking.
-- [ ] Guided onboarding and account recovery.
-- [ ] Durable notification dispatcher, Resend integration, scheduling and delivery webhooks.
-- [ ] Cloud deployment, CI/CD, monitoring, backup/recovery and performance release gates.
+- [x] Guided onboarding and account recovery flows.
+- [x] Durable notification dispatcher, Resend integration, digest scheduling, retry handling, and
+  signature-verified, idempotent delivery webhooks.
+- [x] Root GitHub Actions CI for Python tests/lint/byte-compile and web typecheck/lint/build.
+- [ ] Cloud deployment, monitoring, backup/recovery and performance release gates.
 - [ ] Private beta and measured acceptance targets.
 
 ## Current validation constraints
 
-- The complete test suite passes locally: 83 tests.
+- The complete test suite passes locally: 88 tests.
 - Ruff and Python byte-compilation pass.
 - Web lint, TypeScript typecheck, and production build pass.
-- The PostgreSQL migration has not been run against a database.
+- Both PostgreSQL migrations and a notification delivery webhook transaction were exercised against
+  a disposable local PostgreSQL 18 cluster, including deferred event reconciliation. Supabase
+  staging and multi-identity RLS remain untested.
 - There is no configured Supabase, Resend, Vercel, or Railway environment in this workspace.
 
 See the workspace-root `IMPLEMENTATION_PROGRESS.md` for the recovery checklist and next task.

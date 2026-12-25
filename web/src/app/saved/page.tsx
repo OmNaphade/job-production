@@ -18,7 +18,7 @@ export default async function SavedJobsPage({ searchParams }: { searchParams: Pr
   const { data: jobData } = ids.length ? await supabase.from("jobs").select("id,title,company,location,canonical_url,description,salary_text,posted_at,status").in("id", ids) : { data: [] };
   const jobs = new Map(((jobData ?? []) as JobRow[]).map((job) => [job.id, job]));
   return <main className="shell">
-    <header className="topbar"><Link className="brand" href="/">Job Alert</Link><nav className="nav"><Link href="/dashboard">Profiles</Link><Link href="/jobs">Matched jobs</Link><Link href="/saved">Saved</Link><Link href="/applications">Applications</Link><form action={signOut}><button className="button secondary" type="submit">Log out</button></form></nav></header>
+    <header className="topbar"><Link className="brand" href="/">Job Alert</Link><nav className="nav"><Link href="/dashboard">Profiles</Link><Link href="/jobs">Matched jobs</Link><Link href="/saved">Saved</Link><Link href="/applications">Applications</Link><Link href="/notifications">Email settings</Link><form action={signOut}><button className="button secondary" type="submit">Log out</button></form></nav></header>
     <section className="dashboard-head"><div><p className="eyebrow">Your shortlist</p><h1>Saved jobs</h1><p className="muted">Keep roles here while you decide what to do next.</p></div></section>
     {notice && <p className="success" role="status">{notice === "removed" ? "Job removed from saved jobs." : notice === "remove-failed" ? "Job could not be removed." : notice}</p>}
     {error && <p className="error" role="alert">Saved jobs could not be loaded: {error.message}</p>}

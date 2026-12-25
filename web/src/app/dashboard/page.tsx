@@ -54,7 +54,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const { data, error } = await supabase.from("search_profiles").select("*").order("created_at", { ascending: true });
   const profiles = (data ?? []) as Profile[];
   return <main className="shell">
-    <header className="topbar"><Link className="brand" href="/">Job Alert</Link><nav className="nav"><Link href="/dashboard">Profiles</Link><Link href="/jobs">Matched jobs</Link><Link href="/saved">Saved</Link><Link href="/applications">Applications</Link><form action={signOut}><button className="button secondary" type="submit">Log out</button></form></nav></header>
+    <header className="topbar"><Link className="brand" href="/">Job Alert</Link><nav className="nav"><Link href="/dashboard">Profiles</Link><Link href="/jobs">Matched jobs</Link><Link href="/saved">Saved</Link><Link href="/applications">Applications</Link><Link href="/notifications">Email settings</Link><form action={signOut}><button className="button secondary" type="submit">Log out</button></form></nav></header>
     <section className="dashboard-head"><div><p className="eyebrow">Your searches</p><h1>Search profiles</h1><p className="muted">Set your role, skills, location, and work preferences.</p></div></section>
     {notice && <p className="success" role="status">{notice}</p>}
     {error && <p className="error" role="alert">Search profiles could not be loaded: {error.message}</p>}

@@ -159,10 +159,25 @@ create table public.notification_preferences (
     updated_at timestamptz not null default now()
 );
 
+create table public.notification_batches (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    idempotency_key text not null unique,
+    status text not null default 'pending' check (status in ('pending','claimed','accepted','failed','cancelled')),
+    attempt_count smallint not null default 0 check (attempt_count >= 0),
+    next_attempt_at timestamptz not null default now(),
+    lease_until timestamptz,
+    provider_message_id text,
+    last_error text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+
 create table public.notification_outbox (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null references auth.users(id) on delete cascade,
     profile_id uuid references public.search_profiles(id) on delete set null,
+    batch_id uuid references public.notification_batches(id) on delete set null,
     idempotency_key text not null unique,
     payload jsonb not null,
     status text not null default 'pending' check (status in ('pending','claimed','accepted','delivered','failed','suppressed','cancelled')),
@@ -246,6 +261,7 @@ alter table public.profile_matching_state enable row level security;
 alter table public.saved_jobs enable row level security;
 alter table public.applications enable row level security;
 alter table public.notification_preferences enable row level security;
+alter table public.notification_batches enable row level security;
 alter table public.notification_outbox enable row level security;
 alter table public.notification_deliveries enable row level security;
 alter table public.collection_runs enable row level security;
@@ -278,6 +294,7 @@ revoke all on public.job_occurrences, public.collection_runs, public.matching_ru
 revoke insert, update, delete on public.jobs from anon, authenticated;
 revoke insert, update, delete on public.job_matches from anon, authenticated;
 revoke insert, update, delete on public.notification_outbox from anon, authenticated;
+revoke all on public.notification_batches from anon, authenticated;
 revoke insert, update, delete on public.notification_deliveries from anon, authenticated;
 grant select on public.jobs, public.job_occurrences to authenticated;
 grant select, insert, update, delete on public.user_profiles, public.search_profiles,
@@ -320,6 +337,8 @@ create trigger search_profiles_config_version before update on public.search_pro
 create or replace function public.sync_profile_matching_state() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
+    insert into public.notification_preferences (user_id) values (new.user_id)
+    on conflict (user_id) do nothing;
     insert into public.profile_matching_state (profile_id, config_version)
     values (new.id, new.config_version)
     on conflict (profile_id) do update set
@@ -344,4 +363,6 @@ create trigger search_profiles_touch before update on public.search_profiles
 create trigger applications_touch before update on public.applications
     for each row execute function public.touch_updated_at();
 create trigger notification_preferences_touch before update on public.notification_preferences
+    for each row execute function public.touch_updated_at();
+create trigger notification_batches_touch before update on public.notification_batches
     for each row execute function public.touch_updated_at();
