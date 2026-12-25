@@ -20,15 +20,20 @@ before resuming; checked items describe local artifacts and do not imply product
 - [x] Add a fail-closed public-worker source allowlist in `job-bot/jobalert/source_policy.py` and
   reject enabled sources that have not passed the review.
 - [x] Add source-policy regression tests and preserve the existing pipeline test injection pattern.
-- [x] Connect the workspace root to `OmNaphade/job-production`; commit `1d932c9` is on `main` and
-  `origin/main` tracks the new repository.
-- [x] Keep the worktree clean and the committed files free of unwanted references.
+- [x] Add the SQLAlchemy/psycopg `PostgresRepository` for collection writes, profile loading,
+  idempotent match persistence, and source-query scheduling/results.
+- [x] Add offline repository contract tests.
+- [x] Add a one-shot worker that applies the source allowlist, collects and persists the shared
+  catalog, loads active profiles, matches jobs, and records matching-run outcomes.
+- [x] Connect the workspace root to `OmNaphade/job-production`; the workspace `main` branch tracks
+  `origin/main`.
+- [x] Keep implementation changes scoped to the plan and verify new files for unwanted references.
 
 ## Current task
 
-Implement durable PostgreSQL persistence for collection queries and jobs. The existing migration is
-a schema artifact only and has not been applied to a database. Keep sources on hold until the
-permissions noted in the source review are resolved; do not weaken the public-worker allowlist.
+Validate the new worker and repository SQL against PostgreSQL staging. The current repository tests
+use an offline contract double; the migration has not been applied. Keep sources on hold until
+permissions noted in the source review are resolved.
 
 ## Remaining tasks
 
@@ -42,8 +47,10 @@ permissions noted in the source review are resolved; do not weaken the public-wo
 
 ### Phases 1–3: engine, database, and matching
 
-- [ ] Add the PostgreSQL repository and persist source queries, collection runs, jobs, and source
-  occurrences.
+- [x] Add PostgreSQL repository methods for collection runs, jobs, source occurrences, active
+  profiles, matches, and source-query state.
+- [x] Add one-shot repository-backed worker orchestration and matching-run records.
+- [ ] Verify schema/query behavior in PostgreSQL staging.
 - [ ] Add Supabase Auth integration, profile CRUD, and multi-user RLS integration tests.
 - [ ] Persist incremental matches and add the labeled matching evaluation dataset.
 
@@ -61,6 +68,8 @@ permissions noted in the source review are resolved; do not weaken the public-wo
 - Keep the current Python CLI and adapters working while extracting reusable engine behavior.
 - A production run must explicitly opt in to the source allowlist. It currently permits only Remote
   OK and Arbeitnow. Himalayas remains held until its adapter uses the documented apply-link field.
+- Worker persistence uses SQLAlchemy with psycopg and a server-side `DATABASE_URL`; PostgreSQL owns
+  RLS and the worker uses a trusted credential.
 - Use canonical URL equality for shared catalog deduplication and retain source occurrences; do not
   merge uncertain postings by title/company heuristics.
 - Keep missing job data explicitly unknown. Match scores are deterministic relative scores, and
@@ -78,6 +87,7 @@ permissions noted in the source review are resolved; do not weaken the public-wo
   dependencies were installed, and the complete suite then passed.
 - Pytest temporary/cache paths required elevated filesystem access on this Windows environment.
 - The PostgreSQL migration has not been executed or checked against a live database.
+- Repository SQL is covered by offline contract tests, not live PostgreSQL integration tests.
 - Written source permissions/licences remain unresolved for Greenhouse, Lever, Ashby, Jooble,
   Adzuna, Himalayas, and the feed sources marked hold. The public allowlist prevents unresolved
   sources from running in production.
@@ -86,8 +96,9 @@ permissions noted in the source review are resolved; do not weaken the public-wo
 
 ## Validation results
 
-- `python -m pytest -q`: **69 passed**.
+- `python -m pytest -q`: **79 passed** (using elevated access for Windows temp/cache paths).
 - `python -m ruff check .`: passed.
 - `python -m compileall -q jobalert tests`: passed.
 - `git diff --check`: passed before the workspace-root commit.
-- Root repository: `main` at `3e3eaf7`, tracking `origin/main`; new source-policy changes are pending.
+- Root repository: `main` tracks `origin/main`; repository and source-policy changes in the current
+  task are pending push.

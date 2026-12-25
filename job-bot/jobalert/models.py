@@ -77,6 +77,11 @@ class Job:
         """Stable source-level identity when the adapter exposes an external posting ID."""
         return f"{self.source}:{self.external_id}" if self.external_id else f"{self.source}:{self.link_key}"
 
+    @property
+    def source_id(self) -> str:
+        """Stable adapter identifier, excluding a board slug or other source configuration."""
+        return self.source.split(":", 1)[0]
+
 
 def _clean_location(raw: str) -> str:
     """Collapses whitespace and drops repeated parts ("Telangana, Telangana, India")."""

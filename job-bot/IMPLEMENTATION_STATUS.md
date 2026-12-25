@@ -20,12 +20,16 @@ repository; it does not imply cloud deployment or a release gate passed.
 - [x] Canonical URL deduplication retains source occurrences and avoids uncertain title/company merges.
 - [x] Deterministic profile-specific eligibility, scoring, and match explanations.
 - [x] Shared source-query planning groups normalized title/location requirements.
-- [ ] Persist collection and query state in PostgreSQL.
+- [ ] Wire PostgreSQL repository methods into the worker and validate persistence in staging.
 
 ## Phase 2: Database and authentication
 
 - [x] Initial PostgreSQL schema, indexes, constraints, and RLS policies.
 - [x] Profile ownership and three-active-profile database guard.
+- [x] SQLAlchemy/psycopg repository methods for catalog, source occurrences, profiles, matches, and
+  source-query state; offline contract tests pass.
+- [x] One-shot worker orchestration persists collection and matching outcomes.
+- [ ] Validate repository SQL, migration, and RLS against PostgreSQL staging.
 - [ ] Supabase Auth integration, profile CRUD API, and multi-identity RLS integration tests.
 
 ## Phases 3–7
@@ -38,7 +42,7 @@ repository; it does not imply cloud deployment or a release gate passed.
 
 ## Current validation constraints
 
-- The complete test suite passes locally: 63 tests.
+- The complete test suite passes locally: 79 tests.
 - Ruff and Python byte-compilation pass.
 - The PostgreSQL migration has not been run against a database.
 - There is no configured Supabase, Resend, Vercel, or Railway environment in this workspace.

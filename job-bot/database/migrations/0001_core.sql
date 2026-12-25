@@ -99,12 +99,12 @@ create table public.job_occurrences (
     id uuid primary key default gen_random_uuid(),
     job_id uuid not null references public.jobs(id) on delete cascade,
     source_id text not null,
+    source_key text not null unique,
     external_id text,
     original_url text not null,
     source_posted_at timestamptz,
     first_seen_at timestamptz not null default now(),
-    last_seen_at timestamptz not null default now(),
-    unique (source_id, external_id)
+    last_seen_at timestamptz not null default now()
 );
 create index job_occurrences_job_idx on public.job_occurrences(job_id);
 
@@ -198,6 +198,19 @@ create table public.collection_runs (
     error_category text
 );
 
+create table public.matching_runs (
+    id uuid primary key default gen_random_uuid(),
+    collection_run_id uuid references public.collection_runs(id) on delete set null,
+    status text not null check (status in ('running','succeeded','failed')),
+    profile_count integer not null default 0 check (profile_count >= 0),
+    job_count integer not null default 0 check (job_count >= 0),
+    match_count integer not null default 0 check (match_count >= 0),
+    error_category text,
+    started_at timestamptz not null default now(),
+    finished_at timestamptz
+);
+create index matching_runs_recent_idx on public.matching_runs(started_at desc);
+
 create table public.source_queries (
     id text primary key,
     source_id text not null,
@@ -219,6 +232,7 @@ alter table public.search_profiles enable row level security;
 alter table public.jobs enable row level security;
 alter table public.job_occurrences enable row level security;
 alter table public.job_matches enable row level security;
+alter table public.matching_runs enable row level security;
 alter table public.saved_jobs enable row level security;
 alter table public.applications enable row level security;
 alter table public.notification_preferences enable row level security;
@@ -248,7 +262,8 @@ create policy notification_deliveries_owner_read on public.notification_deliveri
                    where o.id = notification_deliveries.outbox_id and o.user_id = (select auth.uid())));
 
 -- Catalog writes and all worker coordination are reserved for trusted service-role processes.
-revoke all on public.job_occurrences, public.collection_runs, public.source_queries from anon, authenticated;
+revoke all on public.job_occurrences, public.collection_runs, public.matching_runs, public.source_queries
+    from anon, authenticated;
 revoke insert, update, delete on public.jobs from anon, authenticated;
 revoke insert, update, delete on public.job_matches from anon, authenticated;
 revoke insert, update, delete on public.notification_outbox from anon, authenticated;

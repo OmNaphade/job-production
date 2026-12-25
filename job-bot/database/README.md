@@ -10,6 +10,16 @@ and worker coordination are reserved for trusted server/worker credentials. The 
 separate secret and must never expose it to the browser.
 
 The schema currently provides database contracts only. This repository does not yet contain the
-Next.js/Supabase server application, SQLAlchemy repository, or a configured Supabase project, so the
-migration has not been applied and RLS has not been exercised against live authenticated identities.
-Validate it in a staging project before production use.
+Next.js/Supabase server application or a configured Supabase project. The Python
+`jobalert.repository.PostgresRepository` provides worker-side operations for collection runs,
+normalized jobs, source occurrences, active profile loading, match persistence, and source-query
+state. Configure `DATABASE_URL` with a PostgreSQL/psycopg URL and keep it server-side.
+
+The one-shot worker entry point is `python -m jobalert.worker`. It requires the schema to be
+applied and always enables the public source allowlist. The worker collects, persists, loads active
+profiles, matches and stores results. It does not send notifications.
+
+The migration has not been applied and repository SQL/RLS have not been exercised against a live
+database or authenticated identities. Offline contract tests do not replace staging integration
+tests. Validate the migration and every repository operation in a Supabase staging project before
+production use.
