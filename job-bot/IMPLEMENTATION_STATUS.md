@@ -8,6 +8,8 @@ repository; it does not imply cloud deployment or a release gate passed.
 - [x] Initial source access and redistribution review documented in `docs/SOURCE_ACCESS_REVIEW.md`.
 - [ ] Written permissions/licences for sources marked conditional or hold.
 - [x] Fail-closed public-worker source allowlist implemented in `jobalert/source_policy.py`.
+- [x] Initial container image and hosted deployment/release-gate runbook documented in `Dockerfile`
+  and `docs/DEPLOYMENT_RELEASE_GATES.md`.
 - [x] Initial database schema and ownership/RLS design documented in `database/`.
 - [ ] Cloud deployment, cost model, backup and recovery plans validated against real accounts.
 - [ ] Migration strategy validated against staging.
@@ -31,7 +33,7 @@ repository; it does not imply cloud deployment or a release gate passed.
   source-query state; offline contract tests pass.
 - [x] One-shot worker orchestration persists collection and matching outcomes.
 - [ ] Validate repository SQL, migration, and RLS against PostgreSQL staging.
-- [ ] Supabase Auth integration, profile CRUD API, and multi-identity RLS integration tests.
+- [x] Supabase Auth integration and RLS-backed profile CRUD are implemented in the web app.
 - [x] Next.js email authentication, confirmation callback, and RLS-backed search-profile CRUD.
 - [ ] Multi-identity RLS integration tests against configured PostgreSQL staging.
 - [x] Onboarding, Google sign-in callback, and account recovery screens/actions.
@@ -47,7 +49,8 @@ repository; it does not imply cloud deployment or a release gate passed.
 - [x] Durable notification dispatcher, Resend integration, digest scheduling, retry handling, and
   signature-verified, idempotent delivery webhooks.
 - [x] Root GitHub Actions CI for Python tests/lint/byte-compile and web typecheck/lint/build.
-- [ ] Cloud deployment, monitoring, backup/recovery and performance release gates.
+- [ ] Configure hosted deployment, monitoring, backup/recovery and performance release gates using
+  the checklist in `docs/DEPLOYMENT_RELEASE_GATES.md`.
 - [ ] Private beta and measured acceptance targets.
 
 ## Current validation constraints
@@ -55,9 +58,9 @@ repository; it does not imply cloud deployment or a release gate passed.
 - The complete test suite passes locally: 88 tests.
 - Ruff and Python byte-compilation pass.
 - Web lint, TypeScript typecheck, and production build pass.
-- Both PostgreSQL migrations and a notification delivery webhook transaction were exercised against
-  a disposable local PostgreSQL 18 cluster, including deferred event reconciliation. Supabase
-  staging and multi-identity RLS remain untested.
+- Both PostgreSQL migrations and the collection, profile, matching-cursor, notification-claim,
+  delivery, and webhook-idempotency paths were exercised against disposable local PostgreSQL 18.
+  Supabase staging and multi-identity RLS remain untested.
 - There is no configured Supabase, Resend, Vercel, or Railway environment in this workspace.
 
 See the workspace-root `IMPLEMENTATION_PROGRESS.md` for the recovery checklist and next task.

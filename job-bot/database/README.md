@@ -30,7 +30,11 @@ The web deployment also needs server-only `SUPABASE_SERVICE_ROLE_KEY` and `RESEN
 for `/api/webhooks/resend`. Bounce and complaint events disable email notifications for the affected
 user.
 
-The migration has not been applied and repository SQL/RLS have not been exercised against a live
-database or authenticated identities. Offline contract tests do not replace staging integration
-tests. Validate the migration and every repository operation in a Supabase staging project before
-production use.
+Both migrations and the collection, profile, matching-cursor, notification-claim, delivery, and
+webhook-idempotency paths were exercised against a disposable local PostgreSQL 18 cluster. This
+validates local SQL behavior for those paths, but it does not validate Supabase configuration,
+every repository operation, or access isolation between authenticated identities.
+
+No Supabase staging project or credentials are configured in this workspace. Before production
+use, apply the migrations to staging, validate every repository operation, and run RLS checks with
+at least two authenticated users as described in `../docs/DEPLOYMENT_RELEASE_GATES.md`.
