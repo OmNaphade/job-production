@@ -1,6 +1,7 @@
 import logging
 
 from ..config import env
+from ..source_policy import validate_public_sources
 from . import ats, remote_boards, telegram_channels
 from .aggregators import Adzuna, Jooble
 from .base import Source
@@ -11,12 +12,14 @@ from .portals import Foundit, Unstop
 log = logging.getLogger(__name__)
 
 
-def build_sources(config: dict) -> list[Source]:
+def build_sources(config: dict, *, production: bool = False) -> list[Source]:
     """Turns the `sources:` section of config.yaml into source objects.
 
     A source whose section is missing/disabled, or whose credentials aren't set, is skipped.
     """
     cfg = config["sources"]
+    if production:
+        validate_public_sources(config)
     sources: list[Source] = []
 
     def section(name: str) -> dict | None:

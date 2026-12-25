@@ -5,7 +5,9 @@ repository; it does not imply cloud deployment or a release gate passed.
 
 ## Phase 0: Architecture and feasibility
 
-- [ ] Source access, redistribution, and commercial-use review for each integration.
+- [x] Initial source access and redistribution review documented in `docs/SOURCE_ACCESS_REVIEW.md`.
+- [ ] Written permissions/licences for sources marked conditional or hold.
+- [x] Fail-closed public-worker source allowlist implemented in `jobalert/source_policy.py`.
 - [x] Initial database schema and ownership/RLS design documented in `database/`.
 - [ ] Cloud deployment, cost model, backup and recovery plans validated against real accounts.
 - [ ] Migration strategy validated against staging.

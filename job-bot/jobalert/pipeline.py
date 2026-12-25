@@ -99,7 +99,8 @@ def run(config: dict, *, dry_run: bool = False, only: str | None = None) -> RunR
     if not dry_run and not telegram.configured:
         raise SystemExit("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set (see .env.example).")
 
-    sources = build_sources(config)
+    sources = (build_sources(config, production=True) if env("JOBALERT_ENV").casefold() == "production"
+               else build_sources(config))
     if only:
         sources = [s for s in sources if only.lower() in s.name.lower()]
     if not sources:
