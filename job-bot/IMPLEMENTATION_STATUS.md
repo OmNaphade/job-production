@@ -1,0 +1,42 @@
+# Job Alert 2.0 implementation status
+
+This checklist tracks the supplied `PLAN.md`. A checked item has code or documentation in this
+repository; it does not imply cloud deployment or a release gate passed.
+
+## Phase 0: Architecture and feasibility
+
+- [ ] Source access, redistribution, and commercial-use review for each integration.
+- [x] Initial database schema and ownership/RLS design documented in `database/`.
+- [ ] Cloud deployment, cost model, backup and recovery plans validated against real accounts.
+- [ ] Migration strategy validated against staging.
+
+## Phase 1: Core engine refactoring
+
+- [x] Reusable normalized job model with explicit unknowns and lifecycle metadata.
+- [x] Source identity and Greenhouse/Lever/Ashby external posting IDs.
+- [x] Shared collection orchestration distinguishes empty success from source failure.
+- [x] Canonical URL deduplication retains source occurrences and avoids uncertain title/company merges.
+- [x] Deterministic profile-specific eligibility, scoring, and match explanations.
+- [x] Shared source-query planning groups normalized title/location requirements.
+- [ ] Persist collection and query state in PostgreSQL.
+
+## Phase 2: Database and authentication
+
+- [x] Initial PostgreSQL schema, indexes, constraints, and RLS policies.
+- [x] Profile ownership and three-active-profile database guard.
+- [ ] Supabase Auth integration, profile CRUD API, and multi-identity RLS integration tests.
+
+## Phases 3–7
+
+- [ ] Persisted/incremental matching and matching quality evaluation dataset.
+- [ ] Next.js web experience, user-facing APIs, saved jobs and application tracker.
+- [ ] Durable notification dispatcher, Resend integration, scheduling and delivery webhooks.
+- [ ] Cloud deployment, CI/CD, monitoring, backup/recovery and performance release gates.
+- [ ] Private beta and measured acceptance targets.
+
+## Current validation constraints
+
+- Python syntax compilation is available locally.
+- The current environment is missing `feedparser`, so the existing pytest suite cannot be collected
+  until declared project dependencies are installed.
+- There is no configured Supabase, Resend, Vercel, or Railway environment in this workspace.

@@ -1,0 +1,6 @@
+# Keep the supplied planning document local; its content is not part of the application commit.
+job-bot/PLAN.md
+
+# Pytest scratch directories created by this Windows environment.
+job-bot/.test-tmp/
+job-bot/pytest-cache-files-*/

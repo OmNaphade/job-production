@@ -1,0 +1,83 @@
+name: Sync run log to main
+
+on:
+  workflow_run:
+    workflows: ["Job alert (production)"]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: sync-runlog-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    if: github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      - name: Prepare run-log update
+        id: sync
+        run: |
+          set -euo pipefail
+          trap 'echo "Run-log sync failed at line $LINENO."' ERR
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+
+          if ! git fetch origin state; then
+            echo "No state branch exists yet; nothing to sync."
+            exit 0
+          fi
+          if ! git show origin/state:runs.md > "$RUNNER_TEMP/runs.md" 2>/dev/null; then
+            echo "No runs.md exists on state yet; nothing to sync."
+            exit 0
+          fi
+
+          git checkout -B automation/run-log-sync origin/main
+          install -m 0644 "$RUNNER_TEMP/runs.md" runs.md
+          git add -- runs.md
+          if git diff --cached --quiet; then
+            echo "runs.md already matches main; nothing to sync."
+            exit 0
+          fi
+
+          staged_files=$(git diff --cached --name-only)
+          if [ "$staged_files" != "runs.md" ]; then
+            echo "Expected only runs.md to be staged; found: ${staged_files:-<none>}"
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: sync run log"
+          test "$(git diff origin/main...HEAD --name-only)" = "runs.md"
+          git push --force origin HEAD:automation/run-log-sync
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update pull request
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          branch="automation/run-log-sync"
+          existing_pr=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$existing_pr" ]; then
+            gh pr create \
+              --base main \
+              --head "$branch" \
+              --title "chore: sync run log" \
+              --body "Automated update of runs.md from the state branch."
+          else
+            echo "Updated existing run-log PR #$existing_pr."
+          fi
+          gh pr merge "$branch" --auto --merge

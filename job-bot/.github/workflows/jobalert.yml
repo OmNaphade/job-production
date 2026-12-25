@@ -1,0 +1,106 @@
+name: Job alert (production)
+
+# Production run. Scheduled workflows always run from the default branch (main), so only code that has
+# been merged to main is ever live. Manual runs from any other branch are forced into --dry-run: they
+# fetch and filter for real but send nothing and save no state, which makes them a safe way to try a
+# change from `develop` against live sources.
+
+on:
+  schedule:
+    # Every 2 hours at :47 UTC, i.e. 07:17, 09:17, 11:17 ... 05:17 on the clock in India (UTC+5:30).
+    # Runs that land in quiet hours (00:00-07:00 IST, see config.yaml) exit immediately.
+    - cron: "47 1-23/2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: show what would be sent, send nothing, save nothing"
+        type: boolean
+        default: false
+
+concurrency:
+  group: jobalert-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # only used to update the `state` branch
+
+env:
+  # Steps are skipped (not failed) until the Telegram secrets exist, so a fresh fork stays green.
+  HAS_SECRETS: ${{ secrets.TELEGRAM_BOT_TOKEN != '' && secrets.TELEGRAM_CHAT_ID != '' }}
+  LIVE: ${{ github.ref == 'refs/heads/main' && inputs.dry_run != true }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Missing secrets
+        if: env.HAS_SECRETS != 'true'
+        run: echo "::warning::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets are not set; nothing was run."
+
+      - uses: actions/checkout@v7
+        if: env.HAS_SECRETS == 'true'
+
+      - uses: actions/setup-python@v7
+        if: env.HAS_SECRETS == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+        if: env.HAS_SECRETS == 'true'
+
+      # What has already been alerted lives on its own `state` branch, so main stays clean.
+      - name: Restore state
+        if: env.HAS_SECRETS == 'true'
+        run: |
+          mkdir -p data
+          if git fetch --depth=1 origin state 2>/dev/null; then
+            git show FETCH_HEAD:state.json > data/state.json
+            if git cat-file -e FETCH_HEAD:runs.md 2>/dev/null; then
+              git show FETCH_HEAD:runs.md > data/runs.md
+            fi
+          fi
+
+      - name: Check for new jobs
+        if: env.HAS_SECRETS == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_EMAIL_ADDRESS: ${{ secrets.ALERT_EMAIL_ADDRESS }}
+          ALERT_EMAIL_APP_PASSWORD: ${{ secrets.ALERT_EMAIL_APP_PASSWORD }}
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
+        run: python -m jobalert run ${{ env.LIVE == 'true' && ' ' || '--dry-run' }}
+
+      # always(): even a run that errored late keeps the jobs it already alerted on from repeating.
+      # Every run (quiet ones too) appends a row to runs.md, so every run makes one commit on `state`.
+      - name: Save state and run log
+        if: always() && env.HAS_SECRETS == 'true' && env.LIVE == 'true'
+        env:
+          # Match the GitHub-linked identity used by the repo owner's existing commits.
+          GIT_USER: Om Naphade
+          GIT_EMAIL: 123349518+OmNaphade@users.noreply.github.com
+        run: |
+          [ -f data/state.json ] || exit 0
+          cp data/state.json "$RUNNER_TEMP/state.json"
+          if [ -f data/runs.md ]; then cp data/runs.md "$RUNNER_TEMP/runs.md"; fi
+          git config user.name "$GIT_USER"
+          git config user.email "$GIT_EMAIL"
+          if git fetch --depth=1 origin state 2>/dev/null; then
+            git checkout -q -B state FETCH_HEAD
+          else
+            git checkout -q --orphan state
+            git rm -rf -q .
+          fi
+          cp "$RUNNER_TEMP/state.json" state.json
+          git add state.json
+          if [ -f "$RUNNER_TEMP/runs.md" ]; then
+            cp "$RUNNER_TEMP/runs.md" runs.md
+            git add runs.md
+          fi
+          git diff --cached --quiet && exit 0
+          last_row=$(grep '^| 20' runs.md 2>/dev/null | tail -1 || true)
+          git commit -q -m "run $(date -u +%Y-%m-%dT%H:%MZ)" -m "$last_row"
+          git push -q origin HEAD:state
