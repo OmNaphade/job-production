@@ -4,3 +4,8 @@ job-bot/PLAN.md
 # Pytest scratch directories created by this Windows environment.
 job-bot/.test-tmp/
 job-bot/pytest-cache-files-*/
+web/.env.local
+web/.next/
+web/node_modules/
+web/next-env.d.ts
+web/*.tsbuildinfo

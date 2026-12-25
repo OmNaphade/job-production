@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from .models import Job, WorkMode
+from .models import Job, JobStatus, WorkMode
 
 ALGORITHM_VERSION = "rules-v1"
 _GENERIC_TITLE_WORDS = {"engineer", "developer", "dev", "analyst", "specialist", "manager", "associate"}
@@ -111,6 +111,8 @@ def match_job(job: Job, profile: SearchProfile, *, now: datetime | None = None) 
     """Apply profile hard constraints, then return a normalized and explainable score."""
     if not profile.active:
         return MatchDecision(False, rejection_reason="profile inactive")
+    if job.status is JobStatus.CLOSED:
+        return MatchDecision(False, rejection_reason="job closed")
     title = job.title.casefold()
     company = job.company.casefold()
     text = f"{job.title} {job.extra} {' '.join(job.skills)}".casefold()

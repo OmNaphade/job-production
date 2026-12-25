@@ -26,16 +26,21 @@ before resuming; checked items describe local artifacts and do not imply product
 - [x] Add a one-shot worker that applies the source allowlist, collects and persists the shared
   catalog, loads active profiles, matches jobs, and records matching-run outcomes.
 - [x] Add a labeled matching evaluation dataset and a Precision@10 regression check.
+- [x] Add the initial Next.js web foundation with server-side, cookie-backed authentication.
+- [x] Add signup, login, email confirmation, logout, and RLS-backed search-profile create/update/delete.
+- [x] Increment search-profile configuration versions when profile settings change.
+- [x] Add durable per-profile matching cursors that reset on configuration changes and advance after
+  successful writes, with a 2,000-job per-profile run cap.
+- [x] Add matched-job discovery, saved jobs, and application status tracking in the web app.
 - [x] Connect the workspace root to `OmNaphade/job-production`; the workspace `main` branch tracks
   `origin/main`.
 - [x] Keep implementation changes scoped to the plan and verify new files for unwanted references.
 
 ## Current task
 
-Begin the user-facing Next.js application and authenticated profile workflow. PostgreSQL staging
-validation remains blocked on database credentials; keep it recorded for the first available
-configured staging environment. Keep sources on hold until permissions noted in the source review
-are resolved.
+Implement durable notification claiming and provider delivery. PostgreSQL staging validation remains
+blocked on database credentials; keep it recorded for the first available configured staging
+environment. Keep sources on hold until permissions noted in the source review are resolved.
 
 ## Remaining tasks
 
@@ -53,17 +58,18 @@ are resolved.
   profiles, matches, and source-query state.
 - [x] Add one-shot repository-backed worker orchestration and matching-run records.
 - [x] Add a labeled matching evaluation dataset and a Precision@10 regression test.
-- [ ] Build the Next.js application, onboarding, dashboard, profile editor, saved jobs, and
-  application tracking.
-- [ ] Implement persisted incremental matching across profile updates and new jobs.
+- [x] Add SQL config-version increments for changed search-profile settings.
+- [x] Build the Next.js foundation, email authentication, dashboard, and search-profile editor.
+- [x] Add matched jobs, saved jobs, and application tracking screens.
+- [ ] Add guided onboarding, Google sign-in, and account recovery.
+- [x] Implement persisted incremental matching across profile updates and new jobs.
 - [ ] Verify schema/query behavior in PostgreSQL staging.
 - [ ] Add Supabase Auth integration, profile CRUD, and multi-user RLS integration tests.
 - [ ] Persist incremental matches and add the labeled matching evaluation dataset.
 
 ### Phases 4–7: product and production
 
-- [ ] Build the Next.js application, onboarding, dashboard, profile editor, saved jobs, and
-  application tracking.
+- [ ] Finish guided onboarding and account recovery.
 - [ ] Implement durable notification claiming, digest delivery, provider tracking, and webhooks.
 - [ ] Add deployment configuration, CI/CD, monitoring, backup/recovery, security, and performance
   release checks.
@@ -96,6 +102,10 @@ are resolved.
 - Repository SQL is covered by offline contract tests, not live PostgreSQL integration tests.
 - The labeled evaluation set is synthetic and small; its Precision@10 check is a regression guard,
   not a user-quality estimate.
+- Web auth/profile flow builds and type-checks locally, but Supabase integration cannot be exercised
+  without project credentials and the migration applied to a configured project.
+- Saved-job and application routes pass local build/type/lint checks; RLS behavior remains unverified
+  until the schema is installed in staging.
 - Written source permissions/licences remain unresolved for Greenhouse, Lever, Ashby, Jooble,
   Adzuna, Himalayas, and the feed sources marked hold. The public allowlist prevents unresolved
   sources from running in production.
@@ -104,9 +114,13 @@ are resolved.
 
 ## Validation results
 
-- `python -m pytest -q`: **80 passed**.
+- `python -m pytest -q`: **83 passed**.
 - `python -m ruff check .`: passed.
 - `python -m compileall -q jobalert tests`: passed.
+- `npm run typecheck` in `web/`: passed.
+- `npm run lint` in `web/`: passed.
+- `npm run build` in `web/`: passed (Next.js 16.5.3).
+- `npm install` in `web/`: completed; audit reported zero vulnerabilities.
 - `git diff --check`: passed before the workspace-root commit.
-- Root repository: `main` tracks `origin/main`; implementation through `8b1f561` is pushed to
+- Root repository: `main` tracks `origin/main`; the current matching and web changes are pending push.
   `https://github.com/OmNaphade/job-production.git`.

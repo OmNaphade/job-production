@@ -2,6 +2,7 @@
 
 import json
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,7 +11,7 @@ from sqlalchemy import Engine, create_engine, text
 from .collection import CollectionResult
 from .config import env
 from .matching import MatchResult, SearchProfile
-from .models import Job, WorkMode
+from .models import Job, JobStatus, WorkMode
 from .query_planner import PlannedQuery
 
 log = logging.getLogger(__name__)
@@ -18,6 +19,14 @@ log = logging.getLogger(__name__)
 
 class RepositoryConfigurationError(RuntimeError):
     """Database configuration is missing or does not target PostgreSQL."""
+
+
+@dataclass(frozen=True)
+class MatchingCandidate:
+    """A catalog job and its database key for safe matching-cursor advancement."""
+
+    job_id: str
+    job: Job
 
 
 class PostgresRepository:
@@ -58,6 +67,73 @@ class PostgresRepository:
         with self.engine.connect() as connection:
             rows = connection.execute(statement).mappings().all()
         return [_profile_from_row(row) for row in rows]
+
+    def ensure_profile_matching_state(self, profile: SearchProfile) -> bool:
+        """Initialize or reset the profile cursor, unless its version changed during the read."""
+        statement = text("""
+            INSERT INTO public.profile_matching_state (profile_id, config_version)
+            SELECT id, config_version FROM public.search_profiles
+            WHERE id = CAST(:profile_id AS uuid) AND active = true AND config_version = :config_version
+            ON CONFLICT (profile_id) DO UPDATE SET
+                config_version = EXCLUDED.config_version,
+                cursor_at = NULL,
+                cursor_job_id = NULL,
+                updated_at = now()
+            WHERE profile_matching_state.config_version <> EXCLUDED.config_version
+        """)
+        current = text("""
+            SELECT 1 FROM public.search_profiles p
+            JOIN public.profile_matching_state s ON s.profile_id = p.id
+            WHERE p.id = CAST(:profile_id AS uuid) AND p.active = true
+              AND p.config_version = :config_version AND s.config_version = :config_version
+        """)
+        with self.engine.begin() as connection:
+            connection.execute(statement, {"profile_id": profile.id, "config_version": profile.config_version})
+            return connection.execute(current, {"profile_id": profile.id,
+                                                "config_version": profile.config_version}).first() is not None
+
+    def next_matching_batch(self, profile_id: str, *, config_version: int,
+                            limit: int = 500) -> list[MatchingCandidate]:
+        """Load the next bounded page after a profile's durable catalog cursor."""
+        if limit < 1 or limit > 2_000:
+            raise ValueError("limit must be between 1 and 2000")
+        statement = text("""
+            SELECT j.id, j.canonical_url, j.title, j.company, j.location, j.country, j.description,
+                   j.work_mode, j.employment_type, j.min_experience, j.max_experience, j.skills,
+                   j.salary_text, j.salary_min, j.salary_currency, j.salary_period, j.posted_at,
+                   j.first_discovered_at, j.last_observed_at, j.last_verified_at,
+                   j.source_confidence, j.status
+            FROM public.profile_matching_state s
+            JOIN public.search_profiles p ON p.id = s.profile_id
+            JOIN public.jobs j ON (s.cursor_at IS NULL OR (j.last_observed_at, j.id) > (s.cursor_at, s.cursor_job_id))
+            WHERE s.profile_id = CAST(:profile_id AS uuid) AND s.config_version = :config_version
+              AND p.active = true AND p.config_version = :config_version
+              AND (j.posted_at IS NULL OR j.posted_at >= now() - interval '365 days')
+            ORDER BY j.last_observed_at, j.id
+            LIMIT :limit
+        """)
+        with self.engine.connect() as connection:
+            rows = connection.execute(statement, {"profile_id": profile_id, "config_version": config_version,
+                                                  "limit": limit}).mappings().all()
+        return [MatchingCandidate(str(row["id"]), _job_from_row(row)) for row in rows]
+
+    def advance_matching_cursor(self, profile_id: str, *, config_version: int,
+                                job_id: str, job_updated_at: datetime) -> bool:
+        """Advance only after writes succeed and only while the profile version is unchanged."""
+        statement = text("""
+            UPDATE public.profile_matching_state s SET cursor_at = :cursor_at,
+                cursor_job_id = CAST(:job_id AS uuid), updated_at = now()
+            WHERE s.profile_id = CAST(:profile_id AS uuid) AND s.config_version = :config_version
+              AND EXISTS (SELECT 1 FROM public.search_profiles p
+                          WHERE p.id = s.profile_id AND p.active = true
+                            AND p.config_version = :config_version)
+              AND (s.cursor_at IS NULL OR (s.cursor_at, s.cursor_job_id) <
+                   (:cursor_at, CAST(:job_id AS uuid)))
+        """)
+        with self.engine.begin() as connection:
+            result = connection.execute(statement, {"profile_id": profile_id, "config_version": config_version,
+                                                    "job_id": job_id, "cursor_at": job_updated_at})
+        return result.rowcount == 1
 
     def persist_collection(self, collection: CollectionResult) -> str:
         """Upsert normalized jobs and source occurrences in one transaction and record run metrics."""
@@ -166,6 +242,35 @@ class PostgresRepository:
 
     def persist_matches(self, matches: list[MatchResult]) -> int:
         """Persist results idempotently; preference refreshes never enqueue notifications here."""
+        with self.engine.begin() as connection:
+            return self._persist_matches(connection, matches)
+
+    def persist_profile_batch(self, profile_id: str, *, config_version: int, job_ids: list[str],
+                              matches: list[MatchResult]) -> bool:
+        """Replace this profile's results for a batch while its configuration is locked and current."""
+        if any(match.profile_id != profile_id or match.profile_config_version != config_version for match in matches):
+            raise ValueError("profile batch matches must use the current profile id and configuration version")
+        if not job_ids:
+            return True
+        lock_profile = text("""
+            SELECT id FROM public.search_profiles
+            WHERE id = CAST(:profile_id AS uuid) AND active = true AND config_version = :config_version
+            FOR SHARE
+        """)
+        delete = text("""
+            DELETE FROM public.job_matches
+            WHERE profile_id = CAST(:profile_id AS uuid) AND job_id = ANY(CAST(:job_ids AS uuid[]))
+        """)
+        with self.engine.begin() as connection:
+            current = connection.execute(lock_profile, {"profile_id": profile_id,
+                                                        "config_version": config_version}).first()
+            if current is None:
+                return False
+            connection.execute(delete, {"profile_id": profile_id, "job_ids": job_ids})
+            self._persist_matches(connection, matches)
+        return True
+
+    def _persist_matches(self, connection: Any, matches: list[MatchResult]) -> int:
         if not matches:
             return 0
         urls = list(dict.fromkeys(match.job_key for match in matches))
@@ -187,22 +292,22 @@ class PostgresRepository:
                 notification_eligible = false,
                 matched_at = EXCLUDED.matched_at
         """)
-        with self.engine.begin() as connection:
-            job_ids = {row["canonical_url"]: row["id"] for row in connection.execute(lookup, {"urls": urls}).mappings()}
-            missing = sorted(set(urls) - set(job_ids))
-            if missing:
-                raise ValueError(f"cannot persist matches for jobs absent from the shared catalog: {missing[:3]}")
-            for match in matches:
-                connection.execute(upsert, {
-                    "user_id": match.user_id,
-                    "profile_id": match.profile_id,
-                    "job_id": job_ids[match.job_key],
-                    "score": match.score,
-                    "reasons": json.dumps(match.reasons, ensure_ascii=False),
-                    "algorithm_version": match.algorithm_version,
-                    "profile_config_version": match.profile_config_version,
-                    "matched_at": match.matched_at,
-                })
+        job_ids = {row["canonical_url"]: row["id"] for row in connection.execute(lookup, {"urls": urls}).mappings()}
+        missing = sorted(set(urls) - set(job_ids))
+        if missing:
+            raise ValueError(f"cannot persist matches for jobs absent from the shared catalog: {missing[:3]}")
+        for match in matches:
+            connection.execute(upsert, {
+                "user_id": match.user_id,
+                "profile_id": match.profile_id,
+                "job_id": job_ids[match.job_key],
+                "score": match.score,
+                "reasons": json.dumps(match.reasons, ensure_ascii=False),
+                "algorithm_version": match.algorithm_version,
+                "profile_config_version": match.profile_config_version,
+                "notification_eligible": False,
+                "matched_at": match.matched_at,
+            })
         return len(matches)
 
     def start_matching_run(self, collection_run_id: str, *, profile_count: int, job_count: int) -> str:
@@ -218,17 +323,20 @@ class PostgresRepository:
         return str(run_id)
 
     def finish_matching_run(self, run_id: str, *, status: str, match_count: int,
+                            job_count: int | None = None,
                             error_category: str | None = None) -> None:
         if status not in {"succeeded", "failed"}:
             raise ValueError("matching run can finish only as succeeded or failed")
         statement = text("""
             UPDATE public.matching_runs SET status = :status, match_count = :match_count,
+                job_count = COALESCE(:job_count, job_count),
                 error_category = :error_category, finished_at = now()
             WHERE id = CAST(:run_id AS uuid) AND status = 'running'
         """)
         with self.engine.begin() as connection:
             result = connection.execute(statement, {"run_id": run_id, "status": status,
                                                     "match_count": match_count,
+                                                    "job_count": job_count,
                                                     "error_category": error_category})
             if result.rowcount != 1:
                 raise KeyError(f"matching run is missing or already finished: {run_id}")
@@ -322,6 +430,21 @@ def _optional_float(value: Any) -> float | None:
     return None if value is None else float(value)
 
 
+def _job_from_row(row: Any) -> Job:
+    return Job(
+        title=row["title"], company=row["company"], location=row["location"],
+        link=row["canonical_url"], source="catalog", extra=row["description"] or "",
+        min_exp=_optional_float(row["min_experience"]), max_exp=_optional_float(row["max_experience"]),
+        salary=row["salary_text"] or "", salary_lpa=_optional_float(row["salary_min"]),
+        country=row["country"], work_mode=WorkMode(row["work_mode"]),
+        employment_type=row["employment_type"], skills=list(row["skills"] or ()),
+        salary_currency=row["salary_currency"], salary_period=row["salary_period"],
+        posted_at=row["posted_at"], first_discovered_at=row["first_discovered_at"],
+        last_observed_at=row["last_observed_at"], last_verified_at=row["last_verified_at"],
+        source_confidence=_optional_float(row["source_confidence"]), status=JobStatus(row["status"]),
+    )
+
+
 def _job_values(job: Job, now: datetime) -> dict[str, Any]:
     return {
         "canonical_url": job.link_key,
@@ -342,7 +465,7 @@ def _job_values(job: Job, now: datetime) -> dict[str, Any]:
         "salary_period": job.salary_period,
         "posted_at": job.posted_at,
         "first_discovered_at": job.first_discovered_at,
-        "last_observed_at": job.last_observed_at or now,
+        "last_observed_at": now,
         "last_verified_at": job.last_verified_at,
         "source_confidence": job.source_confidence,
         "status": job.status.value,

@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import create_engine
 
 from jobalert.collection import CollectionResult
-from jobalert.matching import MatchResult
+from jobalert.matching import MatchResult, SearchProfile
 from jobalert.models import Job, WorkMode
 from jobalert.query_planner import PlannedQuery
 from jobalert.repository import PostgresRepository, RepositoryConfigurationError, _job_values, _profile_from_row
@@ -28,6 +28,9 @@ class Result:
 
     def all(self):
         return self.rows
+
+    def first(self):
+        return self.rows[0] if self.rows else None
 
     def __iter__(self):
         return iter(self.rows)
@@ -50,6 +53,19 @@ class Connection:
         if "SELECT id, canonical_url" in sql:
             return Result(rows=[{"id": f"job-{index}", "canonical_url": url}
                                 for index, url in enumerate(parameters["urls"])])
+        if "SELECT 1 FROM public.search_profiles p" in sql:
+            return Result(rows=[{"?column?": 1}])
+        if "SELECT id FROM public.search_profiles" in sql:
+            return Result(rows=[{"id": parameters["profile_id"]}])
+        if "SELECT j.id, j.canonical_url" in sql:
+            return Result(rows=[{"id": uuid4(), "canonical_url": "https://jobs.example/python",
+                                 "title": "Python Engineer", "company": "Acme", "location": "Pune",
+                                 "country": "India", "description": "FastAPI", "work_mode": "remote",
+                                 "employment_type": None, "min_experience": None, "max_experience": None,
+                                 "skills": ["Python"], "salary_text": None, "salary_min": None,
+                                 "salary_currency": None, "salary_period": None, "posted_at": NOW,
+                                 "first_discovered_at": NOW, "last_observed_at": NOW,
+                                 "last_verified_at": None, "source_confidence": None, "status": "active"}])
         return Result()
 
 
@@ -102,9 +118,11 @@ def test_profile_row_conversion_preserves_ownership_and_unknown_values():
 
 
 def test_job_persistence_values_keep_unknown_salary_and_source_identity():
-    job = sample_job(salary_lpa=None, salary="", min_exp=None, work_mode="unknown")
+    job = sample_job(salary_lpa=None, salary="", min_exp=None, work_mode="unknown",
+                     last_observed_at=NOW.replace(day=24))
     values = _job_values(job, NOW)
     assert values["salary_min"] is None and values["salary_currency"] is None
+    assert values["last_observed_at"] == NOW
     assert values["status"] == "unknown" and values["work_mode"] == "unknown"
     assert job.source_id == "greenhouse" and job.source_key == "greenhouse:acme:req-1"
 
@@ -159,3 +177,30 @@ def test_matching_run_is_durable_and_only_finishes_once():
     assert params["status"] == "succeeded" and params["match_count"] == 4
     with pytest.raises(ValueError, match="succeeded or failed"):
         repository.finish_matching_run(run_id, status="running", match_count=0)
+
+
+def test_profile_matching_cursor_resets_by_version_and_advances_monotonically():
+    engine = Engine()
+    repository = PostgresRepository(engine)
+    profile = SearchProfile(str(uuid4()), str(uuid4()), "Backend", config_version=4)
+    assert repository.ensure_profile_matching_state(profile)
+    batch = repository.next_matching_batch(profile.id, config_version=profile.config_version)
+    assert len(batch) == 1 and batch[0].job.title == "Python Engineer"
+    assert repository.advance_matching_cursor(profile.id, config_version=4,
+                                              job_id=str(batch[0].job_id), job_updated_at=NOW)
+    sql = [statement for statement, _ in engine.connection.calls]
+    assert any("profile_matching_state" in statement and "ON CONFLICT" in statement for statement in sql)
+    assert any("last_observed_at, j.id" in statement for statement in sql)
+    with pytest.raises(ValueError, match="limit"):
+        repository.next_matching_batch(profile.id, config_version=4, limit=2_001)
+
+
+def test_profile_batch_atomically_removes_stale_matches_and_writes_current_results():
+    engine = Engine()
+    repository = PostgresRepository(engine)
+    profile_id = str(uuid4())
+    job_id = str(uuid4())
+    assert repository.persist_profile_batch(profile_id, config_version=2, job_ids=[job_id], matches=[])
+    statements = [sql for sql, _ in engine.connection.calls]
+    assert any("FOR SHARE" in sql for sql in statements)
+    assert any("DELETE FROM public.job_matches" in sql and "uuid[]" in sql for sql in statements)

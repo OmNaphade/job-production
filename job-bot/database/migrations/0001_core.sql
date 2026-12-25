@@ -211,6 +211,15 @@ create table public.matching_runs (
 );
 create index matching_runs_recent_idx on public.matching_runs(started_at desc);
 
+create table public.profile_matching_state (
+    profile_id uuid primary key references public.search_profiles(id) on delete cascade,
+    config_version integer not null check (config_version > 0),
+    cursor_at timestamptz,
+    cursor_job_id uuid,
+    updated_at timestamptz not null default now(),
+    check ((cursor_at is null) = (cursor_job_id is null))
+);
+
 create table public.source_queries (
     id text primary key,
     source_id text not null,
@@ -233,6 +242,7 @@ alter table public.jobs enable row level security;
 alter table public.job_occurrences enable row level security;
 alter table public.job_matches enable row level security;
 alter table public.matching_runs enable row level security;
+alter table public.profile_matching_state enable row level security;
 alter table public.saved_jobs enable row level security;
 alter table public.applications enable row level security;
 alter table public.notification_preferences enable row level security;
@@ -262,7 +272,8 @@ create policy notification_deliveries_owner_read on public.notification_deliveri
                    where o.id = notification_deliveries.outbox_id and o.user_id = (select auth.uid())));
 
 -- Catalog writes and all worker coordination are reserved for trusted service-role processes.
-revoke all on public.job_occurrences, public.collection_runs, public.matching_runs, public.source_queries
+revoke all on public.job_occurrences, public.collection_runs, public.matching_runs, public.profile_matching_state,
+    public.source_queries
     from anon, authenticated;
 revoke insert, update, delete on public.jobs from anon, authenticated;
 revoke insert, update, delete on public.job_matches from anon, authenticated;
@@ -282,6 +293,52 @@ end;
 $$;
 create trigger user_profiles_touch before update on public.user_profiles
     for each row execute function public.touch_updated_at();
+
+create or replace function public.bump_search_profile_config_version() returns trigger
+language plpgsql as $$
+begin
+    if row(new.name, new.target_titles, new.required_skills, new.preferred_skills, new.excluded_keywords,
+           new.locations, new.work_modes, new.employment_types, new.preferred_companies, new.excluded_companies,
+           new.min_experience, new.max_experience, new.min_salary, new.max_salary, new.salary_currency,
+           new.max_age_days, new.min_score, new.active)
+       is distinct from
+       row(old.name, old.target_titles, old.required_skills, old.preferred_skills, old.excluded_keywords,
+           old.locations, old.work_modes, old.employment_types, old.preferred_companies, old.excluded_companies,
+           old.min_experience, old.max_experience, old.min_salary, old.max_salary, old.salary_currency,
+           old.max_age_days, old.min_score, old.active) then
+        new.config_version = old.config_version + 1;
+    else
+        new.config_version = old.config_version;
+    end if;
+    return new;
+end;
+$$;
+revoke all on function public.bump_search_profile_config_version() from public, anon, authenticated;
+create trigger search_profiles_config_version before update on public.search_profiles
+    for each row execute function public.bump_search_profile_config_version();
+
+create or replace function public.sync_profile_matching_state() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+    insert into public.profile_matching_state (profile_id, config_version)
+    values (new.id, new.config_version)
+    on conflict (profile_id) do update set
+        config_version = excluded.config_version,
+        cursor_at = null,
+        cursor_job_id = null,
+        updated_at = pg_catalog.now()
+    where public.profile_matching_state.config_version is distinct from excluded.config_version;
+    delete from public.job_matches where profile_id = new.id;
+    return new;
+end;
+$$;
+revoke all on function public.sync_profile_matching_state() from public, anon, authenticated;
+create trigger search_profiles_matching_state_insert after insert on public.search_profiles
+    for each row execute function public.sync_profile_matching_state();
+create trigger search_profiles_matching_state_update after update on public.search_profiles
+    for each row when (old.config_version is distinct from new.config_version)
+    execute function public.sync_profile_matching_state();
+
 create trigger search_profiles_touch before update on public.search_profiles
     for each row execute function public.touch_updated_at();
 create trigger applications_touch before update on public.applications
