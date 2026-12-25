@@ -140,5 +140,5 @@ blockers listed below.
 - Local PostgreSQL 18: both migrations applied; profile, collection, matching, digest claim/send,
   webhook delivery recording, duplicate event suppression, and bounce notification suppression passed.
 - `git diff --check`: passed before the workspace-root commit.
-- Root repository: `main` tracks `origin/main`; latest implementation commit `10fe92e` is pushed to
-  `https://github.com/OmNaphade/job-production.git`.
+- Root repository: `main` tracks `origin/main`; the implementation and progress checkpoint are
+  pushed to `https://github.com/OmNaphade/job-production.git`.
