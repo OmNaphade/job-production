@@ -35,6 +35,8 @@ repository; it does not imply cloud deployment or a release gate passed.
 ## Phases 3–7
 
 - [ ] Persisted/incremental matching and matching quality evaluation dataset.
+- [x] Add the initial labeled matching evaluation dataset and Precision@10 check.
+- [ ] Persist incremental matching across profile changes and newly collected jobs.
 - [ ] Next.js web experience, user-facing APIs, saved jobs and application tracker.
 - [ ] Durable notification dispatcher, Resend integration, scheduling and delivery webhooks.
 - [ ] Cloud deployment, CI/CD, monitoring, backup/recovery and performance release gates.
@@ -42,7 +44,7 @@ repository; it does not imply cloud deployment or a release gate passed.
 
 ## Current validation constraints
 
-- The complete test suite passes locally: 79 tests.
+- The complete test suite passes locally: 80 tests.
 - Ruff and Python byte-compilation pass.
 - The PostgreSQL migration has not been run against a database.
 - There is no configured Supabase, Resend, Vercel, or Railway environment in this workspace.

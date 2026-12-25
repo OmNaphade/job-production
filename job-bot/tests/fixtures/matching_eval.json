@@ -1,0 +1,30 @@
+{
+  "profile": {
+    "id": "eval-profile",
+    "user_id": "eval-user",
+    "name": "Python backend roles",
+    "target_titles": ["Python Backend Developer"],
+    "required_skills": ["Python"],
+    "preferred_skills": ["PostgreSQL"],
+    "locations": ["Pune"],
+    "min_salary": 8,
+    "salary_currency": "INR",
+    "max_age_days": 30
+  },
+  "jobs": [
+    {"id": "relevant-1", "title": "Python Backend Developer", "location": "Pune, India", "skills": ["Python", "PostgreSQL"], "label": true, "category": "clear relevant"},
+    {"id": "relevant-2", "title": "Senior Python Backend Engineer", "location": "Pune", "skills": ["Python", "FastAPI"], "label": true, "category": "clear relevant"},
+    {"id": "relevant-3", "title": "Python Backend Developer II", "location": "Pune", "skills": ["Python", "PostgreSQL"], "label": true, "category": "clear relevant"},
+    {"id": "relevant-4", "title": "Python Backend Developer", "location": "Pune", "skills": ["Python", "PostgreSQL"], "description": "Build payment APIs and services.", "label": true, "category": "clear relevant"},
+    {"id": "relevant-5", "title": "Python Backend Developer", "location": "Pune", "skills": ["Python"], "description": "", "salary": null, "label": true, "category": "missing description and salary"},
+    {"id": "relevant-6", "title": "Python Backend Developer", "location": "Pune", "skills": ["Python", "PostgreSQL"], "label": true, "category": "clear relevant"},
+    {"id": "relevant-7", "title": "Python Backend Developer", "location": "Pune", "skills": ["Python", "PostgreSQL"], "label": true, "category": "clear relevant"},
+    {"id": "relevant-8", "title": "Python Backend Developer", "location": "Pune", "skills": ["Python"], "label": true, "category": "borderline, partial skill evidence"},
+    {"id": "relevant-9", "title": "Python Backend Developer", "location": "Pune", "skills": ["Python", "PostgreSQL"], "label": true, "category": "clear relevant"},
+    {"id": "irrelevant-domain", "title": "Python Backend Developer", "location": "Pune", "skills": ["Python", "PostgreSQL"], "description": "Build affiliate tracking for online casinos.", "label": false, "category": "domain mismatch not represented in profile"},
+    {"id": "irrelevant-location", "title": "Python Backend Developer", "location": "Mumbai", "skills": ["Python", "PostgreSQL"], "label": false, "category": "location mismatch"},
+    {"id": "irrelevant-title", "title": "Python Data Engineer", "location": "Pune", "skills": ["Python", "PostgreSQL"], "label": false, "category": "title mismatch"},
+    {"id": "irrelevant-salary", "title": "Python Backend Developer", "location": "Pune", "skills": ["Python", "PostgreSQL"], "salary": 4, "salary_currency": "INR", "label": false, "category": "salary mismatch"},
+    {"id": "irrelevant-required-skill", "title": "Backend Developer", "location": "Pune", "skills": ["Go", "PostgreSQL"], "label": false, "category": "title and required skill mismatch"}
+  ]
+}

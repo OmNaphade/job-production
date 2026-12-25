@@ -25,15 +25,17 @@ before resuming; checked items describe local artifacts and do not imply product
 - [x] Add offline repository contract tests.
 - [x] Add a one-shot worker that applies the source allowlist, collects and persists the shared
   catalog, loads active profiles, matches jobs, and records matching-run outcomes.
+- [x] Add a labeled matching evaluation dataset and a Precision@10 regression check.
 - [x] Connect the workspace root to `OmNaphade/job-production`; the workspace `main` branch tracks
   `origin/main`.
 - [x] Keep implementation changes scoped to the plan and verify new files for unwanted references.
 
 ## Current task
 
-Validate the new worker and repository SQL against PostgreSQL staging. The current repository tests
-use an offline contract double; the migration has not been applied. Keep sources on hold until
-permissions noted in the source review are resolved.
+Begin the user-facing Next.js application and authenticated profile workflow. PostgreSQL staging
+validation remains blocked on database credentials; keep it recorded for the first available
+configured staging environment. Keep sources on hold until permissions noted in the source review
+are resolved.
 
 ## Remaining tasks
 
@@ -50,6 +52,10 @@ permissions noted in the source review are resolved.
 - [x] Add PostgreSQL repository methods for collection runs, jobs, source occurrences, active
   profiles, matches, and source-query state.
 - [x] Add one-shot repository-backed worker orchestration and matching-run records.
+- [x] Add a labeled matching evaluation dataset and a Precision@10 regression test.
+- [ ] Build the Next.js application, onboarding, dashboard, profile editor, saved jobs, and
+  application tracking.
+- [ ] Implement persisted incremental matching across profile updates and new jobs.
 - [ ] Verify schema/query behavior in PostgreSQL staging.
 - [ ] Add Supabase Auth integration, profile CRUD, and multi-user RLS integration tests.
 - [ ] Persist incremental matches and add the labeled matching evaluation dataset.
@@ -88,6 +94,8 @@ permissions noted in the source review are resolved.
 - Pytest temporary/cache paths required elevated filesystem access on this Windows environment.
 - The PostgreSQL migration has not been executed or checked against a live database.
 - Repository SQL is covered by offline contract tests, not live PostgreSQL integration tests.
+- The labeled evaluation set is synthetic and small; its Precision@10 check is a regression guard,
+  not a user-quality estimate.
 - Written source permissions/licences remain unresolved for Greenhouse, Lever, Ashby, Jooble,
   Adzuna, Himalayas, and the feed sources marked hold. The public allowlist prevents unresolved
   sources from running in production.
@@ -96,9 +104,9 @@ permissions noted in the source review are resolved.
 
 ## Validation results
 
-- `python -m pytest -q`: **79 passed** (using elevated access for Windows temp/cache paths).
+- `python -m pytest -q`: **80 passed**.
 - `python -m ruff check .`: passed.
 - `python -m compileall -q jobalert tests`: passed.
 - `git diff --check`: passed before the workspace-root commit.
-- Root repository: `main` tracks `origin/main`; implementation commit `e4680c6` is pushed to
+- Root repository: `main` tracks `origin/main`; implementation through `8b1f561` is pushed to
   `https://github.com/OmNaphade/job-production.git`.
